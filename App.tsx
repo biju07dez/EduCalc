@@ -111,27 +111,55 @@ const AppContent = () => {
     );
   };
 
+  const DesktopNavLink = ({ to, icon: Icon, label }: { to: string; icon: any; label: string }) => {
+    const isActive = location.pathname === to || (to === '/' && location.pathname === '/gpa');
+    return (
+      <Link
+        to={to}
+        className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs transition-all duration-200 ${
+          isActive
+            ? 'bg-brand-600 text-white shadow-lg shadow-brand-500/25'
+            : 'text-slate-500 hover:text-brand-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-brand-400 dark:hover:bg-surface-800'
+        }`}
+      >
+        <Icon size={16} />
+        <span>{label}</span>
+      </Link>
+    );
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-surface-950 text-slate-900 dark:text-slate-100 flex flex-col h-screen overflow-hidden">
-      <header className="sticky top-0 w-full bg-white/80 dark:bg-surface-950/80 backdrop-blur-2xl border-b border-slate-100 dark:border-slate-800/50 z-[60] h-20 flex items-center px-6 shrink-0">
-        <div className="flex items-center space-x-4 flex-1">
-          <div 
-            onClick={() => setIsDarkMode(!isDarkMode)}
-            className="w-12 h-12 bg-brand-600 rounded-2xl flex items-center justify-center shadow-lg shadow-brand-500/20 cursor-pointer hover:scale-105 active:scale-95 transition-all"
-          >
-            <Calculator className="text-white" size={20} />
+    <div className="min-h-screen bg-slate-200/90 dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col h-screen overflow-hidden">
+      <header className="sticky top-0 w-full bg-slate-100/90 dark:bg-[#0b111e]/90 backdrop-blur-2xl border-b border-slate-300/70 dark:border-slate-800/70 z-[60] h-20 flex items-center px-6 lg:px-10 shrink-0">
+        <div className="w-full flex items-center justify-between gap-4">
+          <div className="flex items-center space-x-3.5">
+            <div 
+              onClick={() => setIsDarkMode(!isDarkMode)}
+              className="w-11 h-11 bg-brand-600 rounded-2xl flex items-center justify-center shadow-lg shadow-brand-500/20 cursor-pointer hover:scale-105 active:scale-95 transition-all"
+              title="Toggle theme"
+            >
+              <Calculator className="text-white" size={20} />
+            </div>
+            <Link to="/" className="flex flex-col">
+              <span className="text-2xl font-black tracking-tighter leading-none dark:text-white">EduCalc</span>
+            </Link>
           </div>
-          <Link to="/" className="flex flex-col">
-            <span className="text-2xl font-black tracking-tighter leading-none dark:text-white">EduCalc</span>
-          </Link>
+
+          <nav className="hidden lg:flex items-center gap-2">
+            <DesktopNavLink to="/" icon={Zap} label="GPA Analyzer" />
+            <DesktopNavLink to="/cgpa" icon={Award} label="CGPA Mastery" />
+            <DesktopNavLink to="/scanner" icon={Scan} label="Visual Scan" />
+            <DesktopNavLink to="/profile" icon={UserIcon} label="My Account" />
+            <DesktopNavLink to="/feedback" icon={MessageSquare} label="Feedback" />
+          </nav>
+
+          <button 
+            className="lg:hidden p-3 bg-slate-200/80 dark:bg-surface-800 rounded-xl text-slate-600 hover:bg-slate-300/80 dark:hover:bg-surface-700 transition-colors"
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+          >
+            {isMobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
         </div>
-        
-        <button 
-          className="p-3 bg-slate-100 dark:bg-surface-800 rounded-xl text-slate-500 hover:bg-slate-200 dark:hover:bg-surface-700 transition-colors"
-          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-        >
-          {isMobileMenuOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
       </header>
 
       <div className={`fixed inset-0 z-[120] transition-opacity duration-300 ${isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
@@ -155,8 +183,8 @@ const AppContent = () => {
         </div>
       </div>
       
-      <main ref={mainRef} onScroll={handleScroll} className="flex-1 overflow-y-auto no-scrollbar pb-24">
-        <div className="max-w-5xl mx-auto p-6 md:p-10">
+      <main ref={mainRef} onScroll={handleScroll} className="flex-1 overflow-y-auto no-scrollbar pb-24 lg:pb-8 flex flex-col">
+        <div className="w-full max-w-5xl lg:max-w-[94vw] 2xl:max-w-[1680px] mx-auto p-6 md:p-8 lg:px-10 lg:py-6 lg:my-auto">
           <Routes>
             <Route path="/" element={<GPACalculator user={user} setUser={handleUpdateUser} />} />
             <Route path="/login" element={<Login setUser={handleUpdateUser} />} />
@@ -173,14 +201,14 @@ const AppContent = () => {
       {showScrollTop && (
         <button
           onClick={scrollToTop}
-          className="fixed bottom-28 right-6 md:right-10 z-[110] p-4 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl shadow-xl transition-all duration-300 hover:scale-110 active:scale-95 animate-in fade-in zoom-in-75 duration-200"
+          className="fixed bottom-28 lg:bottom-8 right-6 md:right-10 z-[110] p-4 bg-brand-600 hover:bg-brand-700 text-white rounded-2xl shadow-xl transition-all duration-300 hover:scale-110 active:scale-95 animate-in fade-in zoom-in-75 duration-200"
           aria-label="Scroll to top"
         >
           <ArrowUp size={24} strokeWidth={2.5} />
         </button>
       )}
 
-      <nav className="fixed bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-white/90 dark:bg-surface-900/90 backdrop-blur-xl border border-slate-200/50 dark:border-slate-800/50 px-10 py-3 flex justify-between items-center rounded-3xl shadow-2xl z-[100] animate-in slide-in-from-bottom-10 duration-700">
+      <nav className="lg:hidden fixed bottom-6 left-1/2 -translate-x-1/2 w-[90%] max-w-sm bg-white/90 dark:bg-surface-900/90 backdrop-blur-xl border border-slate-200/50 dark:border-slate-800/50 px-10 py-3 flex justify-between items-center rounded-3xl shadow-2xl z-[100] animate-in slide-in-from-bottom-10 duration-700">
         <Link to="/gpa" className={`p-3 transition-all duration-300 ${location.pathname === '/' || location.pathname === '/gpa' ? 'text-brand-600 scale-125' : 'text-slate-400'}`}>
           <Zap size={24} strokeWidth={2.5} />
         </Link>

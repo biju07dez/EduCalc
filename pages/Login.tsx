@@ -18,9 +18,13 @@ const Login = ({ setUser }: { setUser: (user: UserRecord) => void }) => {
   });
 
   useEffect(() => {
-    fetch('subjects.json')
-      .then(res => res.json())
-      .then(data => setDepartments(data.departments.map((d: any) => ({ id: d.id, name: d.name }))));
+    fetch(`${import.meta.env.BASE_URL}subjects.json`)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then(data => setDepartments((data.departments || []).map((d: any) => ({ id: d.id, name: d.name }))))
+      .catch(() => setError('Failed to load department list.'));
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -35,7 +39,12 @@ const Login = ({ setUser }: { setUser: (user: UserRecord) => void }) => {
     }
 
     setTimeout(() => {
-      const usersDb: Record<string, UserRecord> = JSON.parse(localStorage.getItem('educalc_users_registry') || '{}');
+      let usersDb: Record<string, UserRecord> = {};
+      try {
+        usersDb = JSON.parse(localStorage.getItem('educalc_users_registry') || '{}');
+      } catch {
+        usersDb = {};
+      }
       const existingUser = usersDb[formData.registerNumber];
 
       if (existingUser) {

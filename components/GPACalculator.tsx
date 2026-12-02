@@ -29,8 +29,12 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
   const navigate = useNavigate();
   
   const getDraft = () => {
-    const draft = sessionStorage.getItem('educalc_gpa_draft');
-    return draft ? JSON.parse(draft) : null;
+    try {
+      const draft = sessionStorage.getItem('educalc_gpa_draft');
+      return draft ? JSON.parse(draft) : null;
+    } catch {
+      return null;
+    }
   };
 
   const draft = getDraft();
@@ -109,6 +113,8 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
       grade: newHonors[index]?.grade || '-'
     };
     setHonorsSubjects(newHonors);
+    setResult(null);
+    setIsSaved(false);
     setIsHonorsPickerOpen(false);
     setHonorsSearchQuery('');
   };
@@ -178,6 +184,11 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
   }, [allAvailableSubjects, electiveSearchQuery]);
 
   const handleSelectElective = (index: number, selectedSub: Subject) => {
+    if (loadedSubjects.some((s, i) => i !== index && s.code === selectedSub.code)) {
+      alert("This subject is already in your current semester!");
+      return;
+    }
+
     const newSubjects = [...loadedSubjects];
     const oldCode = newSubjects[index].code;
     const originalPlaceholderCode = newSubjects[index].originalPlaceholderCode || oldCode;
@@ -195,6 +206,8 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
     delete newGrades[oldCode];
     newGrades[selectedSub.code] = oldGrade;
     setGrades(newGrades);
+    setResult(null);
+    setIsSaved(false);
     setIsElectivePickerOpen(false);
     setElectiveSearchQuery('');
   };
@@ -258,8 +271,11 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
   }, [loadedSubjects, grades, isHonors, honorsSubjects]);
 
   useEffect(() => {
-    fetch('subjects.json')
-      .then(res => res.json())
+    fetch(`${import.meta.env.BASE_URL}subjects.json`)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then(data => setDepartments(data.departments || []))
       .catch(() => setFetchError('Failed to load curriculum data.'));
   }, []);
@@ -361,6 +377,55 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
   const selectedDept = departments.find(d => d.id === departmentId);
   const selectedDeptName = selectedDept?.name || 'Select Department Stream';
 
+  const step1PreviewSubjects: Subject[] = useMemo(() => {
+    if (!selectedDept || semester <= 0) return [];
+    const sems = selectedDept.semesters?.[semester.toString()];
+    return Array.isArray(sems) ? sems.filter((s: Subject) => s.credits > 0) : [];
+  }, [selectedDept, semester]);
+
+  const previewSubjects = step === 2 ? loadedSubjects : step1PreviewSubjects;
+
+  const livePreviewStats = useMemo(() => {
+    let totalPoints = 0;
+    let gradedCredits = 0;
+    let totalCredits = 0;
+    let gradedCount = 0;
+
+    loadedSubjects.forEach(sub => {
+      totalCredits += sub.credits;
+      const grade = grades[sub.code];
+      if (grade && grade !== '-') {
+        totalPoints += GRADE_POINTS[grade] * sub.credits;
+        gradedCredits += sub.credits;
+        gradedCount++;
+      }
+    });
+
+    const activeHonors = isHonors
+      ? honorsSubjects.filter(sub => sub.code && !sub.code.startsWith('HONORS-') && sub.name !== 'Choose Honors Course')
+      : [];
+
+    activeHonors.forEach(sub => {
+      totalCredits += sub.credits;
+      if (sub.grade && sub.grade !== '-') {
+        totalPoints += GRADE_POINTS[sub.grade] * sub.credits;
+        gradedCredits += sub.credits;
+        gradedCount++;
+      }
+    });
+
+    const totalSubjects = loadedSubjects.length + activeHonors.length;
+    const liveGpa = gradedCredits > 0 ? Number((totalPoints / gradedCredits).toFixed(2)) : null;
+
+    return {
+      totalSubjects,
+      gradedCount,
+      totalCredits,
+      liveGpa,
+      activeHonors
+    };
+  }, [loadedSubjects, grades, isHonors, honorsSubjects]);
+
   // Fix: Added 'key' to props type to resolve TypeScript error when using GradeButton in a loop in JSX
   const GradeButton = ({ subCode, grade }: { subCode: string, grade: Grade, key?: React.Key }) => {
     const isRA = grade === 'RA';
@@ -380,7 +445,7 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
 
     return (
       <button 
-        onClick={() => setGrades({...grades, [subCode]: grade})} 
+        onClick={() => { setGrades({...grades, [subCode]: grade}); setResult(null); setIsSaved(false); }} 
         className={`${baseStyles} ${isSelected ? activeStyles : inactiveStyles}`}
       >
         {grade}
@@ -411,6 +476,8 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
         grade
       };
       setHonorsSubjects(newHonors);
+      setResult(null);
+      setIsSaved(false);
     };
 
     return (
@@ -424,7 +491,7 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
   };
 
   return (
-    <div className="space-y-10 md:space-y-12 animate-in fade-in slide-in-from-bottom-4 relative pb-10">
+    <div className="space-y-10 lg:space-y-6 animate-in fade-in slide-in-from-bottom-4 relative pb-10 lg:pb-0">
       {/* Department Picker Popup */}
       <div className={`fixed inset-0 z-[200] flex items-end sm:items-center justify-center p-0 sm:p-6 transition-all duration-300 ${isDeptPickerOpen ? 'visible' : 'invisible'}`}>
         <div 
@@ -645,52 +712,203 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
         </div>
       )}
 
-      <div className="flex justify-between items-center px-2">
-        <div className="space-y-2">
+      <div className="flex justify-between lg:justify-center items-center px-2 relative">
+        <div className="space-y-1.5 lg:text-center">
           <h2 className="text-4xl md:text-5xl font-black tracking-tighter dark:text-white">GPA <span className="text-indigo-600">Assistance</span></h2>
           <p className="text-slate-400 dark:text-slate-500 font-medium text-base md:text-lg">Analyze your semester performance instantly.</p>
         </div>
         {(step === 2 || result !== null) && (
-          <button onClick={reset} className="p-4 bg-white dark:bg-slate-800 text-slate-500 rounded-2xl shadow-xl transition-all duration-300 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-95"><RefreshCcw size={20} /></button>
+          <button onClick={reset} className="p-4 bg-white dark:bg-slate-800 text-slate-500 rounded-2xl shadow-xl transition-all duration-300 hover:bg-slate-50 dark:hover:bg-slate-700 active:scale-95 lg:absolute lg:right-2"><RefreshCcw size={20} /></button>
         )}
       </div>
 
+      {fetchError && (
+        <div className="p-5 bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-3xl flex items-center justify-between gap-4">
+          <p className="text-xs font-bold leading-relaxed">{fetchError}</p>
+          <button onClick={() => setFetchError(null)} className="text-rose-500 hover:text-rose-600 shrink-0"><X size={18} /></button>
+        </div>
+      )}
+
+      <div className={`lg:grid lg:grid-cols-2 lg:gap-8 xl:gap-10 ${step === 1 ? 'lg:items-stretch' : 'lg:items-start'}`}>
+        {/* Desktop Left Column: Live Preview */}
+        <aside className={`hidden lg:flex lg:flex-col ${step === 2 ? 'lg:sticky lg:top-6' : 'lg:h-full'}`}>
+          <div className={`bg-slate-50/95 dark:bg-[#111927] p-7 rounded-[2.75rem] border border-slate-300/70 dark:border-slate-800 shadow-2xl flex flex-col justify-between gap-5 ${step === 1 ? 'h-full' : ''}`}>
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <span className="px-3.5 py-1.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-[10px] font-black uppercase tracking-widest">
+                  {result !== null ? 'Final Result' : step === 2 ? 'Live Preview' : 'Syllabus Preview'}
+                </span>
+                {semester > 0 && (
+                  <span className="px-3.5 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-black uppercase tracking-widest">
+                    SEM {semester}
+                  </span>
+                )}
+              </div>
+
+              <div className="text-center py-4 px-4 bg-slate-200/60 dark:bg-[#0b111e] rounded-[2rem] border border-slate-300/60 dark:border-slate-800/80 space-y-1.5">
+                <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                  {result !== null ? 'Semester GPA' : step === 2 ? 'Live GPA Estimate' : 'Department Stream'}
+                </p>
+                {step === 2 ? (
+                  <>
+                    <h3 className={`text-5xl font-black tracking-tighter ${
+                      (result ?? livePreviewStats.liveGpa ?? 0) === 0 && livePreviewStats.gradedCount === 0
+                        ? 'text-slate-300 dark:text-slate-700'
+                        : (result ?? livePreviewStats.liveGpa ?? 0) < 5
+                          ? 'text-rose-500'
+                          : (result ?? livePreviewStats.liveGpa ?? 0) >= 8.5
+                            ? 'text-emerald-500'
+                            : 'text-indigo-600 dark:text-white'
+                    }`}>
+                      {result !== null
+                        ? result.toFixed(2)
+                        : livePreviewStats.liveGpa !== null
+                          ? livePreviewStats.liveGpa.toFixed(2)
+                          : '--'}
+                    </h3>
+                    <p className="text-xs font-bold text-slate-400">
+                      {livePreviewStats.gradedCount} / {livePreviewStats.totalSubjects} subjects graded • {livePreviewStats.totalCredits} Credits
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-lg font-black text-slate-800 dark:text-white leading-snug">
+                      {departmentId ? selectedDeptName : 'No Department Selected'}
+                    </p>
+                    <p className="text-xs font-bold text-slate-400">
+                      {semester > 0
+                        ? `${previewSubjects.length} subjects • ${previewSubjects.reduce((acc, s) => acc + s.credits, 0)} Credits`
+                        : 'Choose a department & semester on the right'}
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {previewSubjects.length > 0 ? (
+              <div className="space-y-2.5 flex-1 min-h-0 flex flex-col">
+                <div className="flex items-center justify-between px-1 shrink-0">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                    {step === 2 ? 'Selected Grades' : 'Curriculum Preview'}
+                  </span>
+                  <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">
+                    {departmentId}
+                  </span>
+                </div>
+                <div className={`${step === 1 ? 'max-h-[210px]' : 'max-h-[260px]'} overflow-y-auto no-scrollbar space-y-2 pr-1`}>
+                  {previewSubjects.map((sub, i) => {
+                    const grade = grades[sub.code];
+                    const hasGrade = step === 2 && grade && grade !== '-';
+                    return (
+                      <div key={`${sub.code}-${i}`} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-slate-200/50 dark:bg-[#0b111e] border border-slate-300/50 dark:border-slate-800/60">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{sub.name}</p>
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">{sub.code} • {sub.credits} C</p>
+                        </div>
+                        {step === 2 && (
+                          <span className={`px-2.5 py-1 rounded-xl text-xs font-black shrink-0 ${
+                            !hasGrade
+                              ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-400'
+                              : grade === 'RA'
+                                ? 'bg-rose-500 text-white'
+                                : 'bg-indigo-600 text-white'
+                          }`}>
+                            {hasGrade ? grade : '—'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {step === 2 && livePreviewStats.activeHonors.map((sub, i) => {
+                    const hasGrade = sub.grade && sub.grade !== '-';
+                    return (
+                      <div key={`honors-${sub.code}-${i}`} className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-amber-500/5 border border-amber-500/20">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">{sub.name}</p>
+                          <p className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase tracking-wider">HONORS • {sub.code} • {sub.credits} C</p>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-xl text-xs font-black shrink-0 ${
+                          !hasGrade
+                            ? 'bg-slate-200/70 dark:bg-slate-800 text-slate-400'
+                            : sub.grade === 'RA'
+                              ? 'bg-rose-500 text-white'
+                              : 'bg-amber-500 text-white'
+                        }`}>
+                          {hasGrade ? sub.grade : '—'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 flex items-center justify-center rounded-[2rem] border border-dashed border-slate-300 dark:border-slate-800 bg-slate-200/40 dark:bg-[#0b111e]/60 p-6 text-center">
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Select a department and semester to preview subjects here.</p>
+              </div>
+            )}
+
+            {step === 2 && result !== null && (
+              <div className="space-y-4 pt-4 border-t border-slate-100 dark:border-slate-800 animate-in fade-in duration-300">
+                <div onClick={() => setIsMyResult(!isMyResult)} className={`flex items-center gap-4 px-5 py-4 rounded-2xl border transition-all cursor-pointer ${isMyResult ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-slate-50 dark:bg-slate-900 border-transparent'}`}>
+                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all shrink-0 ${isMyResult ? 'bg-emerald-500 text-white shadow-md' : 'bg-slate-200 dark:bg-slate-800 text-transparent'}`}>
+                    <CheckCircle size={18} />
+                  </div>
+                  <div className="text-left">
+                    <p className={`text-[10px] font-black uppercase tracking-widest ${isMyResult ? 'text-emerald-600' : 'text-slate-400'}`}>My Result Verification</p>
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Confirm this result is mine</p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={handleSaveResult}
+                  disabled={isSaved || !isMyResult}
+                  className={`w-full py-5 rounded-full font-black uppercase tracking-widest shadow-xl active:scale-95 transition-all text-xs ${isSaved ? 'bg-emerald-500 text-white' : isMyResult ? 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-indigo-600/30' : 'bg-slate-200 dark:bg-slate-800 text-slate-400 cursor-not-allowed'}`}
+                >
+                  {isSaved ? 'Archived Successfully' : 'Commit to History'}
+                </button>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Right Column (Desktop Selection / Mobile Full View) */}
+        <div className={`${step === 1 ? 'lg:h-full' : 'space-y-6'}`}>
       {step === 1 ? (
-        <div className="space-y-12 animate-in fade-in duration-500">
-          <div className="space-y-6">
-            <label className="text-[11px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-[0.2em] ml-2 flex items-center">
+        <div className="space-y-12 lg:space-y-0 lg:bg-slate-50/95 lg:dark:bg-[#111927] lg:p-7 lg:rounded-[2.75rem] lg:border lg:border-slate-300/70 lg:dark:border-slate-800 lg:shadow-2xl lg:h-full lg:flex lg:flex-col lg:justify-between lg:gap-5 animate-in fade-in duration-500">
+          <div className="space-y-6 lg:space-y-3">
+            <label className="text-[11px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-[0.2em] ml-2 flex items-center">
               <BookOpen size={14} className="mr-2" /> Academic Department
             </label>
             
             <button 
               onClick={() => setIsDeptPickerOpen(true)}
-              className="w-full p-8 bg-white dark:bg-[#1a2333] rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-xl flex items-center justify-between group transition-all hover:border-indigo-500/30 hover:shadow-2xl active:scale-[0.98]"
+              className="w-full p-8 lg:p-5 bg-slate-50 dark:bg-[#111927] lg:bg-slate-200/60 lg:dark:bg-[#0b111e] rounded-[2.5rem] lg:rounded-3xl border border-slate-300/70 dark:border-slate-800 shadow-xl lg:shadow-none flex items-center justify-between group transition-all hover:border-indigo-500/40 hover:shadow-2xl active:scale-[0.98]"
             >
               <div className="flex flex-col text-left">
-                <span className={`text-base font-bold transition-colors ${departmentId ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500'}`}>
+                <span className={`text-base font-bold transition-colors ${departmentId ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
                   {selectedDeptName}
                 </span>
                 {departmentId && (
                    <span className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-600 mt-1">{departmentId} Stream Active</span>
                 )}
               </div>
-              <div className="w-12 h-12 bg-slate-50 dark:bg-slate-800 rounded-2xl flex items-center justify-center text-slate-400 group-hover:bg-indigo-600 group-hover:text-white transition-all">
+              <div className="w-12 h-12 lg:w-10 lg:h-10 bg-slate-200/70 dark:bg-slate-800 rounded-2xl flex items-center justify-center text-slate-500 group-hover:bg-indigo-600 group-hover:text-white transition-all">
                 <ChevronRight size={20} />
               </div>
             </button>
           </div>
 
-          {departmentId && (
-            <div className="bg-white dark:bg-[#1a2333] p-8 md:p-10 rounded-[3rem] border border-slate-100 dark:border-slate-800 shadow-xl space-y-8 animate-in slide-in-from-top-4 duration-500">
+          {departmentId ? (
+            <div className="bg-slate-50 dark:bg-[#111927] lg:bg-slate-200/60 lg:dark:bg-[#0b111e] p-8 md:p-10 lg:p-5 rounded-[3rem] lg:rounded-3xl border border-slate-300/70 dark:border-slate-800 shadow-xl lg:shadow-none space-y-8 lg:space-y-4 animate-in slide-in-from-top-4 duration-500 lg:flex-1 lg:flex lg:flex-col lg:justify-between">
               <div className="text-center">
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6">Select Semester Cycle</p>
-                <div className="grid grid-cols-4 gap-4 max-w-[360px] mx-auto">
+                <p className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-6 lg:mb-4">Select Semester Cycle</p>
+                <div className="grid grid-cols-4 gap-4 lg:gap-3 max-w-[360px] lg:max-w-none mx-auto">
                   {availableSemesters.map(n => (
                     <button 
                       key={n} 
                       onClick={() => setSemester(n)} 
-                      className={`aspect-square flex items-center justify-center rounded-2xl font-black transition-all active:scale-90 ${
-                        semester === n ? 'bg-indigo-600 text-white shadow-xl scale-110' : 'bg-slate-50 dark:bg-slate-800 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      className={`aspect-square lg:aspect-auto lg:h-12 flex items-center justify-center rounded-2xl font-black transition-all active:scale-90 ${
+                        semester === n ? 'bg-indigo-600 text-white shadow-xl scale-110 lg:scale-105' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                       }`}
                     >
                       {n}
@@ -702,25 +920,29 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
               {semester > 0 && (
                 <button 
                   onClick={handleLoadAcademicData} 
-                  className="w-full py-6 bg-indigo-600 text-white font-black rounded-full shadow-2xl flex items-center justify-center gap-4 uppercase tracking-widest text-[11px] hover:bg-indigo-700 active:scale-95 transition-all animate-in zoom-in"
+                  className="w-full py-6 lg:py-4 bg-indigo-600 text-white font-black rounded-full shadow-2xl flex items-center justify-center gap-4 uppercase tracking-widest text-[11px] hover:bg-indigo-700 active:scale-95 transition-all animate-in zoom-in"
                 >
                   <ArrowRight size={18} /> <span>Load Semester {semester} Subjects</span>
                 </button>
               )}
+            </div>
+          ) : (
+            <div className="hidden lg:flex flex-1 items-center justify-center rounded-[2rem] border border-dashed border-slate-300 dark:border-slate-800 bg-slate-200/40 dark:bg-[#0b111e]/60 p-6 text-center">
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Choose an academic department above to select your semester cycle.</p>
             </div>
           )}
         </div>
       ) : (
         <div className="space-y-6">
           <div className="flex justify-center">
-             <div className="w-full max-w-2xl px-8 py-4 bg-indigo-600/10 dark:bg-indigo-500/20 rounded-[2rem] border border-indigo-600/30 shadow-md flex items-center justify-between gap-4">
+             <div className="w-full max-w-2xl lg:max-w-none px-8 py-4 bg-indigo-600/10 dark:bg-indigo-500/20 rounded-[2rem] border border-indigo-600/30 shadow-md flex items-center justify-between gap-4">
                 <span className="text-xs md:text-sm font-black text-indigo-600/90 dark:text-indigo-400/90 uppercase tracking-widest text-left">{selectedDeptName}</span>
                 <span className="text-lg md:text-2xl font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider bg-indigo-600/15 dark:bg-indigo-500/25 px-5 py-2 rounded-2xl shrink-0">SEM {semester}</span>
              </div>
           </div>
 
           {loadedSubjects.map((sub, idx) => (
-            <div key={sub.code} className={`p-8 bg-white dark:bg-[#1a2333] rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-xl stagger-card-${(idx % 4) + 1}`}>
+            <div key={sub.code} className={`p-8 bg-slate-50/95 dark:bg-[#111927] rounded-[2.5rem] border border-slate-300/70 dark:border-slate-800 shadow-xl stagger-card-${(idx % 4) + 1}`}>
                <div className="flex flex-col items-center gap-6">
                  <div className="text-center flex flex-col items-center w-full">
                    <p className="text-[10px] font-black text-indigo-500 uppercase tracking-widest mb-1">
@@ -951,7 +1173,7 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
 
 
           {result !== null && (
-            <div className="flex flex-col items-center py-12 space-y-8 animate-in slide-in-from-top-6">
+            <div className="lg:hidden flex flex-col items-center py-12 space-y-8 animate-in slide-in-from-top-6">
               <div className="w-56 aspect-square bg-white dark:bg-[#1a2333] rounded-[4rem] flex flex-col items-center justify-center border border-slate-100 dark:border-slate-800 shadow-[0_30px_60px_-15px_rgba(79,70,229,0.2)] stagger-card-1">
                 <p className="text-slate-400 font-black uppercase text-[10px] tracking-widest mb-2">Semester GPA</p>
                 <h2 className="text-7xl font-black text-indigo-600 dark:text-white tracking-tighter">{result.toFixed(2)}</h2>
@@ -976,6 +1198,8 @@ const GPACalculator: React.FC<GPACalculatorProps> = ({ user, setUser }) => {
           )}
         </div>
       )}
+        </div>
+      </div>
 
     </div>
   );

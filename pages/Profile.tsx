@@ -43,7 +43,7 @@ const Profile = ({ user, setUser }: { user: UserRecord, setUser: (u: UserRecord 
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-20">
+    <div className="max-w-4xl lg:max-w-none mx-auto space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-20 lg:pb-0">
       {showLogoutConfirm && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center p-6 bg-slate-950/60 backdrop-blur-md">
           <div className="w-full max-w-sm bg-white dark:bg-[#1a2333] p-8 rounded-[3rem] shadow-2xl text-center space-y-6">
@@ -80,7 +80,7 @@ const Profile = ({ user, setUser }: { user: UserRecord, setUser: (u: UserRecord 
         </div>
       )}
 
-      <div className="bg-white dark:bg-[#1a2333] p-10 md:p-12 rounded-[4rem] border border-slate-100 dark:border-slate-800 shadow-2xl flex flex-col md:flex-row items-center gap-8 relative overflow-hidden">
+      <div className="bg-slate-50/95 dark:bg-[#111927] p-10 md:p-12 rounded-[4rem] border border-slate-300/70 dark:border-slate-800 shadow-2xl flex flex-col md:flex-row items-center gap-8 relative overflow-hidden">
         {!user.isGuest && (
           <div className="absolute top-0 right-0 p-8">
             <button onClick={() => setShowLogoutConfirm(true)} className="text-slate-400 hover:text-red-500 transition-colors p-2">
@@ -118,26 +118,26 @@ const Profile = ({ user, setUser }: { user: UserRecord, setUser: (u: UserRecord 
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <div className="bg-white dark:bg-[#1a2333] p-10 rounded-[3rem] border border-slate-100 dark:border-slate-800 shadow-xl space-y-8">
+        <div className="bg-slate-50/95 dark:bg-[#111927] p-10 rounded-[3rem] border border-slate-300/70 dark:border-slate-800 shadow-xl space-y-8">
           <h3 className="text-2xl font-black flex items-center space-x-3 text-slate-800 dark:text-white"><UserIcon className="text-indigo-600" /> <span>Identity</span></h3>
           <div className="space-y-4">
-            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/50">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Registration ID</p>
+            <div className="p-5 rounded-2xl bg-slate-200/60 dark:bg-[#0b111e]">
+              <p className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-1">Registration ID</p>
               <p className="font-bold text-lg dark:text-white">{user.registerNumber}</p>
             </div>
-            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-900/50">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Department</p>
+            <div className="p-5 rounded-2xl bg-slate-200/60 dark:bg-[#0b111e]">
+              <p className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-1">Department</p>
               <p className="font-bold text-lg dark:text-white">{user.department || 'Not Specified'}</p>
             </div>
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#1a2333] p-10 rounded-[3rem] border border-slate-100 dark:border-slate-800 shadow-xl space-y-8">
+        <div className="bg-slate-50/95 dark:bg-[#111927] p-10 rounded-[3rem] border border-slate-300/70 dark:border-slate-800 shadow-xl space-y-8">
           <h3 className="text-2xl font-black flex items-center space-x-3 text-slate-800 dark:text-white"><TrendingUp className="text-emerald-500" /> <span>Calculations</span></h3>
           <div className="space-y-3 max-h-[300px] overflow-y-auto pr-2 scrollbar-hide">
             {(user.gpaHistory.length > 0 || user.cgpaHistory.length > 0) ? (
               <div className="space-y-4">
-                {user.gpaHistory.sort((a,b) => b.semester - a.semester).map((record) => {
+                {[...user.gpaHistory].sort((a,b) => b.semester - a.semester).map((record) => {
                   const isExpanded = expandedRecordId === record.id;
                   return (
                     <div 

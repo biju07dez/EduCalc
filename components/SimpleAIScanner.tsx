@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Tesseract, { createWorker } from 'tesseract.js';
+import { createWorker } from 'tesseract.js';
 import {
   Upload,
   FileText,
@@ -61,14 +61,24 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
     `;
     document.head.appendChild(style);
 
-    fetch('subjects.json')
-      .then(res => res.json())
+    fetch(`${import.meta.env.BASE_URL}subjects.json`)
+      .then(res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
       .then(data => setDepartments(data.departments || []))
-      .catch(err => console.error("Failed to load departments:", err));
+      .catch(err => {
+        console.error("Failed to load departments:", err);
+        setError("Failed to load curriculum data.");
+      });
 
     return () => {
       if (document.head.contains(style)) {
         document.head.removeChild(style);
+      }
+      if (videoRef.current && videoRef.current.srcObject) {
+        const stream = videoRef.current.srcObject as MediaStream;
+        stream.getTracks().forEach(track => track.stop());
       }
     };
   }, []);
@@ -128,8 +138,9 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
   };
 
   const preprocessImage = (imageSrc: string): Promise<string> => {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const img = new Image();
+      img.onerror = () => reject(new Error('Failed to load image for processing.'));
       img.onload = () => {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d')!;
@@ -201,7 +212,8 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
 
     try {
       const cleanedImage = await preprocessImage(image);
-      const subjectsRes = await fetch("subjects.json");
+      const subjectsRes = await fetch(`${import.meta.env.BASE_URL}subjects.json`);
+      if (!subjectsRes.ok) throw new Error("Failed to load curriculum data.");
       const subjectsData = await subjectsRes.json();
 
       const allSubjects: any[] = [];
@@ -214,13 +226,18 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
       });
 
       const worker = await createWorker('eng');
-      await worker.setParameters({
-        tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+ ",
-        preserve_interword_spaces: "1"
-      });
+      let text = '';
+      try {
+        await worker.setParameters({
+          tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+ ",
+          preserve_interword_spaces: "1"
+        });
 
-      const { data: { text } } = await worker.recognize(cleanedImage);
-      await worker.terminate();
+        const { data } = await worker.recognize(cleanedImage);
+        text = data.text;
+      } finally {
+        await worker.terminate();
+      }
 
       console.log("RAW OCR TEXT:", text);
 
@@ -363,11 +380,94 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
   );
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 py-10 px-6">
-      <div className="text-center space-y-2">
+    <div className="max-w-4xl lg:max-w-none mx-auto space-y-8 lg:space-y-6 py-10 lg:py-0 px-6 lg:px-0">
+      <div className="text-center space-y-1.5">
         <h1 className="text-4xl font-black text-slate-900 dark:text-white">AI <span className="text-brand-600 text-transparent bg-clip-text bg-gradient-to-r from-brand-600 to-indigo-600">Result Scanner</span></h1>
         <p className="text-slate-500 dark:text-slate-400 font-medium">Extract Anna University marksheet data instantly with high-precision neural OCR.</p>
       </div>
+
+      <div className={`lg:grid lg:grid-cols-2 lg:gap-8 xl:gap-10 ${result ? 'lg:items-start' : 'lg:items-stretch'}`}>
+        {/* Desktop Left Column: Live Preview */}
+        <aside className={`hidden lg:flex lg:flex-col ${result ? 'lg:sticky lg:top-6' : 'h-full'}`}>
+          <div className={`bg-slate-50/95 dark:bg-[#111927] p-7 rounded-[2.75rem] border border-slate-300/70 dark:border-slate-800 shadow-2xl flex flex-col justify-between gap-5 ${!result ? 'h-full' : ''}`}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="px-3.5 py-1.5 rounded-full bg-brand-600/10 text-brand-600 dark:text-brand-400 text-[10px] font-black uppercase tracking-widest">
+                {isProcessing ? 'Scanning' : result ? 'Scan Preview' : image ? 'Image Preview' : 'Scanner Preview'}
+              </span>
+              {selectedSemester > 0 && (
+                <span className="px-3.5 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[10px] font-black uppercase tracking-widest">
+                  SEM {selectedSemester}
+                </span>
+              )}
+            </div>
+
+            {isProcessing && image ? (
+              <div className="relative h-72 bg-slate-900 rounded-[2rem] overflow-hidden flex-1">
+                <img src={image} className="w-full h-full object-cover opacity-40 blur-sm" alt="Processing" />
+                <ScanningOverlay />
+              </div>
+            ) : image ? (
+              <div className="rounded-[2rem] overflow-hidden border border-slate-300/60 dark:border-slate-800 bg-slate-200/60 dark:bg-[#0b111e] flex-1 flex items-center justify-center">
+                <img src={image} className="w-full max-h-72 object-contain mx-auto" alt="Marksheet Preview" />
+              </div>
+            ) : (
+              <div className="flex-1 min-h-[260px] rounded-[2rem] border-2 border-dashed border-slate-300 dark:border-slate-800 bg-slate-200/40 dark:bg-[#0b111e]/60 flex flex-col items-center justify-center text-center p-6 space-y-3">
+                <FileText size={36} className="text-slate-400 dark:text-slate-700" />
+                <p className="text-sm font-black text-slate-600 dark:text-slate-400">Marksheet Preview</p>
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-500">Upload or capture your marksheet on the right to preview & scan.</p>
+              </div>
+            )}
+
+            {result && (
+              <div className="space-y-5 animate-in fade-in duration-300">
+                <div className="bg-brand-600 p-7 rounded-[2.25rem] text-white flex flex-col justify-center shadow-xl shadow-brand-600/30 overflow-hidden relative">
+                  <CloudLightning className="absolute -right-4 -top-4 opacity-10" size={110} />
+                  <p className="text-[10px] font-black uppercase opacity-60">Estimated GPA</p>
+                  <div className="flex items-baseline gap-1 mt-1">
+                    <span className="text-5xl font-black">{result.gpa.toFixed(2)}</span>
+                    <span className="text-lg font-bold opacity-40">/10.0</span>
+                  </div>
+                  <p className="text-[11px] font-bold opacity-80 mt-2">
+                    {result.results.length} subjects detected
+                    {selectedDeptId ? ` • ${selectedDeptId}` : ''}
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => setIsMyResult(!isMyResult)}
+                  className={`w-full flex items-center gap-4 px-5 py-4 rounded-2xl border transition-all cursor-pointer ${isMyResult ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600' : 'bg-slate-50 dark:bg-slate-800/50 border-transparent text-slate-400'}`}
+                >
+                  <div className={`w-8 h-8 rounded-full flex items-center justify-center border-2 transition-all shrink-0 ${isMyResult ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-700'}`}>
+                    {isMyResult && <CheckCircle2 size={16} />}
+                  </div>
+                  <div className="text-left">
+                    <p className="text-[10px] font-black uppercase">My Result Verification</p>
+                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">Confirm this result is mine</p>
+                  </div>
+                </button>
+
+                <div className="flex gap-3">
+                  <button
+                    onClick={() => { setImage(null); setResult(null); }}
+                    className="px-5 py-4 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold rounded-2xl text-xs"
+                  >
+                    Reset
+                  </button>
+                  <button
+                    onClick={handleSaveResult}
+                    disabled={isSaved || !isMyResult || !selectedSemester || !selectedDeptId}
+                    className={`flex-1 px-6 py-4 font-black rounded-2xl shadow-xl transition-all text-xs disabled:opacity-50 disabled:cursor-not-allowed ${isSaved ? 'bg-emerald-500 text-white' : 'bg-brand-600 text-white shadow-brand-600/30'}`}
+                  >
+                    {isSaved ? 'Analysis Archived' : 'Commit to History'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* Right Column (Desktop Selection / Mobile Full View) */}
+        <div className={`space-y-8 ${!result ? 'lg:h-full' : ''}`}>
 
       {!result && !isProcessing && (
         <div
@@ -375,7 +475,7 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
           onDragLeave={() => setIsDragging(false)}
           onDrop={(e) => { e.preventDefault(); setIsDragging(false); const f = e.dataTransfer.files[0]; if (f) processFile(f); }}
           onClick={() => !isCameraOpen && fileInputRef.current?.click()}
-          className={`border-4 border-dashed rounded-[3rem] p-16 text-center cursor-pointer transition-all ${isDragging ? 'border-brand-500 bg-brand-50/50' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-surface-900 shadow-xl shadow-slate-200/50 dark:shadow-none'}`}
+          className={`border-4 border-dashed rounded-[3rem] lg:rounded-[2.75rem] p-16 lg:p-10 text-center cursor-pointer transition-all lg:h-full lg:flex lg:flex-col lg:items-center lg:justify-center ${isDragging ? 'border-brand-500 bg-brand-50/50' : 'border-slate-300/80 dark:border-slate-800 bg-slate-50/95 dark:bg-[#111927] shadow-xl shadow-slate-300/40 dark:shadow-none lg:shadow-2xl'}`}
         >
           <input type="file" ref={fileInputRef} onChange={(e) => { const f = e.target.files?.[0]; if (f) processFile(f); }} accept="image/*" className="hidden" />
           {isCameraOpen ? (
@@ -422,8 +522,8 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
       {result && (
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-700">
           {/* Summary Stats */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="md:col-span-2 bg-white dark:bg-surface-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 flex flex-wrap gap-6 items-center shadow-sm">
+          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-1 gap-6">
+            <div className="md:col-span-2 lg:col-span-1 bg-white dark:bg-surface-900 p-8 rounded-[2.5rem] border border-slate-100 dark:border-slate-800 flex flex-wrap gap-6 items-center shadow-sm">
               <div className="flex-1 min-w-[200px] space-y-1">
                 <p className="text-[10px] font-black uppercase text-slate-400">Branch / Department</p>
                 <button onClick={() => setIsDeptPickerOpen(true)} className="w-full h-14 bg-slate-50 dark:bg-slate-800 px-5 rounded-2xl flex items-center justify-between border border-slate-100 dark:border-slate-700 font-bold truncate">
@@ -439,7 +539,7 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
               </div>
             </div>
 
-            <div className="bg-brand-600 p-8 rounded-[2.5rem] text-white flex flex-col justify-center shadow-xl shadow-brand-600/30 overflow-hidden relative">
+            <div className="lg:hidden bg-brand-600 p-8 rounded-[2.5rem] text-white flex flex-col justify-center shadow-xl shadow-brand-600/30 overflow-hidden relative">
               <CloudLightning className="absolute -right-4 -top-4 opacity-10" size={120} />
               <p className="text-[10px] font-black uppercase opacity-60">Estimated GPA</p>
               <div className="flex items-baseline gap-1">
@@ -492,7 +592,7 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
           </div>
 
           {/* Footer Action */}
-          <div className="bg-white dark:bg-surface-900 p-8 rounded-[3rem] border border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-6">
+          <div className="lg:hidden bg-white dark:bg-surface-900 p-8 rounded-[3rem] border border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-6">
             <button
               onClick={() => setIsMyResult(!isMyResult)}
               className={`flex items-center gap-4 group cursor-pointer ${isMyResult ? 'text-emerald-600' : 'text-slate-400'}`}
@@ -519,6 +619,8 @@ const SimpleAIScanner: React.FC<SimpleAIScannerProps> = ({ user, setUser }) => {
           </div>
         </div>
       )}
+        </div>
+      </div>
 
       {/* Dept Picker Popup */}
       <div className={`fixed inset-0 z-[300] flex items-center justify-center p-6 ${isDeptPickerOpen ? 'visible' : 'invisible'}`}>

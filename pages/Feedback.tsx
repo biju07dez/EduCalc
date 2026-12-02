@@ -39,7 +39,12 @@ const Feedback: React.FC<FeedbackProps> = ({ user }) => {
       date: new Date().toISOString()
     };
 
-    const existingFeedback = JSON.parse(localStorage.getItem('educalc_feedback_db') || '[]');
+    let existingFeedback: FeedbackRecord[] = [];
+    try {
+      existingFeedback = JSON.parse(localStorage.getItem('educalc_feedback_db') || '[]');
+    } catch {
+      existingFeedback = [];
+    }
     localStorage.setItem('educalc_feedback_db', JSON.stringify([...existingFeedback, feedback]));
 
     setTimeout(() => {
@@ -69,7 +74,7 @@ const Feedback: React.FC<FeedbackProps> = ({ user }) => {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-500">
+    <div className="max-w-2xl lg:max-w-4xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-6 duration-500">
       <div className="flex items-center space-x-4">
         <button 
           onClick={() => navigate(-1)}
@@ -83,7 +88,7 @@ const Feedback: React.FC<FeedbackProps> = ({ user }) => {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-[#1a2333] p-8 md:p-12 rounded-[3rem] border border-slate-100 dark:border-slate-800 shadow-2xl space-y-10 relative overflow-hidden">
+      <form onSubmit={handleSubmit} className="bg-slate-50/95 dark:bg-[#111927] p-8 md:p-12 rounded-[3rem] border border-slate-300/70 dark:border-slate-800 shadow-2xl space-y-10 relative overflow-hidden">
         <div className="absolute -top-10 -right-10 text-indigo-500/5 rotate-12">
           <MessageSquare size={160} />
         </div>
